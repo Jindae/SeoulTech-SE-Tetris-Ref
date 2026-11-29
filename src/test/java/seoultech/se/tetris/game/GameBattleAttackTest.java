@@ -197,22 +197,53 @@ class GameBattleAttackTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1, 2})
-    void itemDeletionOnlyCountsNaturallyCompletedRowsForAttacks(int naturalRows) {
-        // 폭발 마스크가 생겨도 실제로 가득 찬 행만 공격 줄 수에 들어간다.
-        Game game = battle(new Mino('O', Mino.BOMB), 18, 4, true);
-        for (int row = Game.ROWS - naturalRows; row < Game.ROWS; row++) {
-            fillRow(board(game), row, 4, 5);
+    @ValueSource(ints = {0, 1})
+    void singleCellBombDoesNotCreateAnAttack(int naturalRows) {
+        Game game = battle(new Mino('O', Mino.BOMB), 19, 4, true);
+        if (naturalRows == 1) {
+            fillRow(board(game), 19, 4);
         }
 
         game.harddrop();
 
         assertTrue(game.getIsWaitingDelete());
-        assertTrue(game.getDeleteWaitingCells()[17][3]);
+        assertTrue(game.getDeleteWaitingCells()[17][2]);
+        game.deleteCells();
+
+        assertEquals(naturalRows, game.getLines());
+        assertEquals(0, game.attack().length);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1, 16, 2, 300, 0",
+        "2, 16, 3, 600, 2",
+        "2, 19, 2, 300, 2"
+    })
+    void lineItemScoresClearedRowsButAttacksOnlyWithNaturalRows(
+            int naturalRows, int itemRow, int scoredRows, int points, int attackRows) {
+        // 세로 I는 16~19행의 5열에 고정된다.
+        Mino mino = new Mino('I', Mino.LINE_CLEAR);
+        Cell[][] shape = new Mino('I').createRotatedCW();
+        shape[itemRow - 16][2] = new Cell('L', true, Mino.LINE_CLEAR);
+        mino.setShape(shape);
+
+        Game game = battle(mino, 16, 3, true);
+        for (int row = Game.ROWS - naturalRows; row < Game.ROWS; row++) {
+            fillRow(board(game), row, 5);
+        }
+
+        game.harddrop();
+        assertTrue(game.getDeleteWaitingCells()[itemRow][0]);
+        game.deleteCells();
+
+        assertEquals(scoredRows, game.getLines());
+        assertEquals(points, game.getScore());
+        assertEquals(1, game.getCombo());
         boolean[][] attack = game.attack();
-        assertEquals(naturalRows == 2 ? 2 : 0, attack.length);
+        assertEquals(attackRows, attack.length);
         for (boolean[] row : attack) {
-            assertArrayEquals(attackRow(4, 5), row);
+            assertArrayEquals(attackRow(5), row);
         }
     }
 

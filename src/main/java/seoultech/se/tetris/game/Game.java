@@ -19,7 +19,25 @@ public class Game {
     private static final int MIN_TICK_INTERVAL = 200;
     // 공격 대기열 줄 수
     private static final int MAX_ATTACK_LINES = 10;
-
+    // 아이템-폭탄 반경
+    private static final int BOMB_RADIUS = 2;
+    // 회전 보정 이동 칸 수 {행, 열} 0(U), 1(R), 2(D), 3(L)
+    private static final int[][][] JLSTZ_CW_KICKS = {
+        {{0, 0}, {0, -1}, {-1, -1}, { 2, 0}, { 2, -1}}, // 0 -> 1
+        {{0, 0}, {0,  1}, { 1,  1}, {-2, 0}, {-2,  1}}, // 1 -> 2
+        {{0, 0}, {0,  1}, {-1,  1}, { 2, 0}, { 2,  1}}, // 2 -> 3
+        {{0, 0}, {0, -1}, { 1, -1}, {-2, 0}, {-2, -1}}  // 3 -> 0
+    };
+    private static final int[][][] I_CW_KICKS = {
+        {{0, 0}, {0, -2}, {0,  1}, { 1, -2}, {-2,  1}}, // 0 -> 1
+        {{0, 0}, {0, -1}, {0,  2}, {-2, -1}, { 1,  2}}, // 1 -> 2
+        {{0, 0}, {0,  2}, {0, -1}, {-1,  2}, { 2, -1}}, // 2 -> 3
+        {{0, 0}, {0,  1}, {0, -2}, { 2,  1}, {-1, -2}}  // 3 -> 0
+    };
+    private static final int[][] IN_PLACE = {{0, 0}};
+    // 점수 관련
+    private static final int DROP_SCORE_STEP = 200;
+    private static final int PERFECT_CLEAR_BONUS = 1000;
 
     // 필드
     // Mino 블럭 타입(일반)
@@ -38,6 +56,8 @@ public class Game {
     private int score;
     private int lines;
     private int level;
+
+    private int combo;
 
     private int givenItemNumber;
 
@@ -65,6 +85,7 @@ public class Game {
         random = new Random(); // seed 고정 가능
         score = 0;
         lines = 0;
+        combo = 0;
         givenItemNumber = 0;
         this.difficulty = difficulty;
         this.itemMode = itemMode;
@@ -187,6 +208,10 @@ public class Game {
     }
     public int getLevel() {
         return level;
+    }
+
+    public int getCombo() {
+        return combo;
     }
 
     public int getDifficulty() {
@@ -365,14 +390,22 @@ public class Game {
         if (!checkCanOperate() || currentMino == null || currentMino.getItemType() == Mino.WEIGHT) return;
 
         Cell[][] rotated = currentMino.createRotatedCW();
-        int row = currentMino.getRow();
-        int col = currentMino.getCol();
-        if (board.canPlace(rotated, row, col)) {
-            currentMino.setShape(rotated);
-        } 
-        else if (board.canPlace(rotated, row - 1, col)) {
-            currentMino.setShape(rotated);
-            currentMino.moveUp();
+        int state = currentMino.getRotationState();
+
+        int[][] kicks = switch (rotated.length) {
+            case 3 -> JLSTZ_CW_KICKS[state];
+            case 4 -> I_CW_KICKS[state];
+            default -> IN_PLACE;
+        };
+
+        for (int[] kick : kicks) {
+            int row = currentMino.getRow() + kick[0];
+            int col = currentMino.getCol() + kick[1];
+
+            if (board.canPlace(rotated, row, col)) {
+                currentMino.applyRotationCW(rotated, row, col);
+                return;
+            }
         }
     }
 
@@ -409,12 +442,9 @@ public class Game {
                             break;
                         
                         case Mino.BOMB:
-                            for (int i=0; i<3; i++) {
-                                for (int j=0; j<3; j++) {
-                                    if (r-1+i < 0 || r-1+i >= ROWS || c-1+j < 0 || c-1+j >= COLS) {
-                                        continue;
-                                    }
-                                    deleteWaitingCells[r-1+i][c-1+j] = true;
+                            for (int row = Math.max(0, r - BOMB_RADIUS); row <= Math.min(ROWS - 1, r + BOMB_RADIUS); row++) {
+                                for (int col = Math.max(0, c - BOMB_RADIUS); col <= Math.min(COLS - 1, c + BOMB_RADIUS); col++) {
+                                    deleteWaitingCells[row][col] = true;
                                 }
                             }
                             break;
@@ -440,6 +470,7 @@ public class Game {
 
         if (!isWaitingDelete) {
             deleteWaitingCells = null;
+            combo = 0;
             applyAttack();
             createNewMino();
         }
@@ -489,11 +520,26 @@ public class Game {
             }
         }
 
-        // 삭제 줄 수에 따른 처리
-        lineScore(tempDeleteLines);
-        lines += tempDeleteLines;
-        updateLevel();
-        updateTickInterval();
+        // 삭제에 따른 처리
+        if (tempDeleteLines > 0) {
+            combo++;
+
+            int tempScore = 0;
+            tempScore += lineScore(tempDeleteLines);
+            if (board.isEmpty()) tempScore += PERFECT_CLEAR_BONUS;
+
+            score += switch (combo) {
+                case 1 -> tempScore;
+                case 2 -> tempScore *12/10;
+                case 3 -> tempScore *15/10;
+                default -> tempScore *2;
+            };
+
+            lines += tempDeleteLines;
+            updateLevel();
+            updateTickInterval();
+        }
+        else combo = 0;
 
         deleteWaitingCells = null;
         isWaitingDelete = false;
@@ -588,14 +634,16 @@ public class Game {
 
 
     private void dropScore() {
-        score += level * difficulty;
+        score += 1 + Math.ceilDiv(INITIAL_TICK_INTERVAL - tickInterval, DROP_SCORE_STEP);
     }
-    private void lineScore(int lines) {
-        if (lines <= 0) return; // 줄수 0 혹은 음수(잘못된값)
-        else if (lines == 1) score += 100;
-        else if (lines == 2) score += 300;
-        else if (lines == 3) score += 600;
-        else score += 1000;     // 줄수 4 이상
+    private int lineScore(int lines) {
+        if (lines <= 0 ) return 0;
+        return switch(lines) {
+            case 1 -> 100;
+            case 2 -> 300;
+            case 3 -> 600;
+            default -> 1000;
+        };
     }
 
 
