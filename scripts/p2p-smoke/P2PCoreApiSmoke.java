@@ -1,6 +1,5 @@
 package seoultech.se.tetris.infra.integration;
 
-import seoultech.se.tetris.game.Board;
 import seoultech.se.tetris.game.Game;
 import seoultech.se.tetris.infra.network.*;
 import seoultech.se.tetris.infra.persistence.RecentIpRepository;
@@ -19,19 +18,20 @@ public final class P2PCoreApiSmoke {
         check(condition.getAsBoolean(), "timeout");
     }
     private static class TestGame extends Game {
-        private Board outgoing = new Board(0, Game.COLS);
+        private boolean[][] outgoing = new boolean[0][Game.COLS];
         TestGame() { super(Game.NORMAL, false, true); }
-        @Override public Board attack() {
-            Board result = outgoing;
-            outgoing = new Board(0, Game.COLS);
+        @Override public boolean[][] attack() {
+            boolean[][] result = outgoing;
+            outgoing = new boolean[0][Game.COLS];
             return result;
         }
     }
 
     public static void main(String[] args) throws Exception {
         var attack = new AttackPatternDTO(List.of(".#########", "###.######"));
-        Board coreAttack = CoreAttackAdapter.toBoard(attack);
-        check(attack.equals(CoreAttackAdapter.fromBoard(coreAttack).orElseThrow()), "Core Board conversion");
+        boolean[][] coreAttack = CoreAttackAdapter.toBooleanRows(attack);
+        check(attack.equals(CoreAttackAdapter.fromBooleanRows(coreAttack).orElseThrow()), "Core boolean[][] conversion");
+        check(CoreAttackAdapter.fromBooleanRows(new boolean[0][Game.COLS]).isEmpty(), "No attack means no event");
         Game realGame = new Game(Game.NORMAL, false, true);
         realGame.attacked(coreAttack);
         realGame.pause();
@@ -83,6 +83,6 @@ public final class P2PCoreApiSmoke {
             until(() -> client.network().getLobbyState().phase() == LobbyPhase.WAITING);
             check(errors.get() == null, "unexpected exception " + errors.get());
         }
-        System.out.println("PASS: Core Board attack adapter, extended snapshot, TCP state, queued attacks");
+        System.out.println("PASS: Core boolean[][] attack adapter, extended snapshot, TCP state, queued attacks");
     }
 }

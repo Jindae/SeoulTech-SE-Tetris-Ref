@@ -1,18 +1,18 @@
 # Team14 3차 요구사항: 최신 Core API 연동 (Infra v4)
 
-대상: `Team14-main-latest.zip` + `Team14-infra-current.zip` (2026-11-26 전달본).
+대상: `Team14-main-latest.zip` + `Team14-infra-current.zip` (2026-11-26 전달본을 기반으로 PR #92용 패치 작성).
 최신 main/Infra의 `game/Game.java`는 동일한 것으로 확인함. **Core 및 UI 소스는 수정하지 않음.**
 
 ## 1. Core 문서와 실제 코드의 차이 (중요)
 
 Core에서 전달한 `대전 API 및 연동 흐름.md`에는
 `boolean[][] attack()` / `void attacked(boolean[][])`로 안내되어 있으나,
-**업로드된 실제 `Game.java`에는 `Board attack()` / `void attacked(Board)`가 존재한다.**
-따라서 Infra는 실제 코드에 맞춰 `CoreAttackAdapter`를 사용한다.
+**Core PR #92에서는 `boolean[][] attack()` / `void attacked(boolean[][])`로 변경됨. 이 패치를 적용하려면 PR #92가 포함된 Core 버전이 필요하다.**
+Infra는 PR #92의 새 시그니처에 맞춰 `CoreAttackAdapter`를 사용한다. 기존 업로드된 main/Infra ZIP은 변경 전 소스이므로 이 패치를 그 위에 단독으로 적용하면 컴파일되지 않는다.
 
-- `CoreAttackAdapter.fromBoard(game.attack())`: `Board` (0~N행, 10열) → `AttackPatternDTO` (1~10행, 10열). `0`행이면 송신하지 않음.
-- `CoreAttackAdapter.toBoard(attackDto)`: `AttackPatternDTO` → `Board` → `game.attacked(board)`.
-- 참조 셀 타입은 `Game.ATTACK_CELL == 'A'`, UI 표시는 회색. 패킷 공격 패턴은 `#`=공격칸, `.`=빈칸.
+- `CoreAttackAdapter.fromBooleanRows(game.attack())`: `boolean[][]` (0~N행, 10열) → `AttackPatternDTO` (1~10행, 10열). `0`행이면 송신하지 않음.
+- `CoreAttackAdapter.toBooleanRows(attackDto)`: `AttackPatternDTO` → `boolean[][]` → `game.attacked(rows)`.
+- `boolean[][]`의 `true`는 공격칸, `false`는 빈칸이다. 네트워크는 `#`=공격칸, `.`=빈칸으로 표현한다. UI는 회색 공격칸으로 표시한다.
 - 행 순서는 위→아래, 열은 왼쪽→오른쪽. **Core가 관리하는 최대 10줄/고정 후 적용 규칙은 수정하지 않음.**
 
 ### 주의: 공격 생성 시점
@@ -56,7 +56,7 @@ Game game = new Game(Game.NORMAL, false, true);
 bridge.startAutoPublishing();
 
 // UI/게임 프레임마다, Core를 조작하는 동일 스레드에서:
-bridge.applyReceivedAttacks(game);    // Core attacked(Board) 호출
+bridge.applyReceivedAttacks(game);    // Core attacked(boolean[][]) 호출
 bridge.flushOutgoingAttacks();       // 이전 프레임에 밀린 송신 재시도
 // ... 키보드 입력 / game.tick() / 보드 조작 ...
 bridge.captureLocalGame(game);       // 현재 Game 스냅샷 갱신
@@ -82,8 +82,8 @@ bridge.captureLocalGame(game);       // 삭제 후 상태 즉시 캡처
 
 - TCP 전송, READY/START, 최근 접속 IP, PING/PONG, 종료·재대전 네트워크 흐름
 - 실제 Core 상태 조회 및 공격 대기·정지·삭제 마스크 변환
-- `Board` 형태의 Core 공격 데이터 ↔ 네트워크 DTO 변환
-- 소켓 스레드의 공격을 큐로 보관하고 게임 스레드에서 `attacked(Board)` 호출
+- `boolean[][]` 형태의 Core 공격 데이터 ↔ 네트워크 DTO 변환
+- 소켓 스레드의 공격을 큐로 보관하고 게임 스레드에서 `attacked(boolean[][])` 호출
 - 소켓 전송 실패 시 즉시 소멸시키지 않고 송신 대기 큐에 보관
 - 재대전/종료/연결 끊김 시 공격 대기 이벤트 초기화
 

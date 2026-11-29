@@ -1,7 +1,5 @@
 package seoultech.se.tetris.infra.integration;
 
-import seoultech.se.tetris.game.Board;
-import seoultech.se.tetris.game.Cell;
 import seoultech.se.tetris.game.Game;
 import seoultech.se.tetris.infra.network.AttackPatternDTO;
 
@@ -11,45 +9,40 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Bridges the actual Core signatures Board attack() / attacked(Board).
- * The previously shared Core document describes boolean[][], but the checked-in
- * source uses Board; true == ATTACK_CELL and false == empty cell.
+ * Converts Core's boolean[][] attack API to the existing P2P attack DTO.
+ * true = attack block, false = hole; rows run top to bottom.
+ * This class does not modify Core's attack queue or timing rules.
  */
 public final class CoreAttackAdapter {
     private CoreAttackAdapter() {}
 
-    /** Core's empty 0-row Board means "no attack"; do not send a network event. */
-    public static Optional<AttackPatternDTO> fromBoard(Board attack) {
+    /**
+     * Core Game.attack() -> wire DTO. A zero-row array means no attack.
+     * Core's attack() consumes its outgoing buffer, so call only once per deletion.
+     */
+    public static Optional<AttackPatternDTO> fromBooleanRows(boolean[][] attack) {
         Objects.requireNonNull(attack, "attack");
-        int count = attack.getRows();
-        if (count == 0) return Optional.empty();
-        if (count > 10 || attack.getCols() != Game.COLS)
-            throw new IllegalArgumentException("Invalid Core attack board size");
-        List<String> rows = new ArrayList<>(count);
-        for (int r = 0; r < count; r++) {
+        if (attack.length == 0) return Optional.empty();
+        if (attack.length > 10) throw new IllegalArgumentException("Attack exceeds 10 rows");
+        List<String> rows = new ArrayList<>(attack.length);
+        for (boolean[] sourceRow : attack) {
+            if (sourceRow == null || sourceRow.length != Game.COLS)
+                throw new IllegalArgumentException("Attack rows must contain exactly 10 cells");
             StringBuilder row = new StringBuilder(Game.COLS);
-            for (int c = 0; c < Game.COLS; c++) {
-                Cell cell = attack.getCell(r, c);
-                if (cell == null) throw new IllegalArgumentException("Null attack Cell");
-                if (cell.isEmpty()) row.append('.');
-                else if (cell.getType() == Game.ATTACK_CELL) row.append('#');
-                else throw new IllegalArgumentException("Non-attack cell in Core attack Board");
-            }
+            for (boolean occupied : sourceRow) row.append(occupied ? '#' : '.');
             rows.add(row.toString());
         }
         return Optional.of(new AttackPatternDTO(rows));
     }
 
-    /** Incoming network attack -> Core Board for Game.attacked(Board). */
-    public static Board toBoard(AttackPatternDTO attack) {
+    /** Wire DTO -> new Core boolean[][], suitable for Game.attacked(boolean[][]). */
+    public static boolean[][] toBooleanRows(AttackPatternDTO attack) {
         Objects.requireNonNull(attack, "attack");
-        Board board = new Board(attack.rows().size(), Game.COLS);
-        for (int r = 0; r < attack.rows().size(); r++) {
+        boolean[][] result = new boolean[attack.rows().size()][Game.COLS];
+        for (int r = 0; r < result.length; r++) {
             String row = attack.rows().get(r);
-            for (int c = 0; c < Game.COLS; c++) {
-                if (row.charAt(c) == '#') board.setCell(r, c, new Cell(Game.ATTACK_CELL));
-            }
+            for (int c = 0; c < Game.COLS; c++) result[r][c] = row.charAt(c) == '#';
         }
-        return board;
+        return result;
     }
 }

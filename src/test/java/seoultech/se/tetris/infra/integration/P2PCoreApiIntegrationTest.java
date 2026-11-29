@@ -2,8 +2,6 @@ package seoultech.se.tetris.infra.integration;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import seoultech.se.tetris.game.Board;
-import seoultech.se.tetris.game.Cell;
 import seoultech.se.tetris.game.Game;
 import seoultech.se.tetris.infra.network.*;
 import seoultech.se.tetris.infra.persistence.RecentIpRepository;
@@ -26,16 +24,16 @@ class P2PCoreApiIntegrationTest {
     }
 
     private static class TestGame extends Game {
-        Board outgoing = new Board(0, Game.COLS);
+        boolean[][] outgoing = new boolean[0][Game.COLS];
         TestGame() { super(Game.NORMAL, false, true); }
-        @Override public Board attack() {
-            Board captured = outgoing;
-            outgoing = new Board(0, Game.COLS);
+        @Override public boolean[][] attack() {
+            boolean[][] captured = outgoing;
+            outgoing = new boolean[0][Game.COLS];
             return captured;
         }
     }
 
-    @Test void transfersRealCoreAttackAndExtendedGameStateWithoutSocketThreadMutation() throws Exception {
+    @Test void transfersBooleanCoreAttackAndExtendedGameStateWithoutSocketThreadMutation() throws Exception {
         AtomicReference<Throwable> error = new AtomicReference<>();
         try (P2PGameBridge host = new P2PGameBridge(new NetworkListener() {}, error::set,
                     new RecentIpRepository(tempDir.resolve("h")));
@@ -55,14 +53,14 @@ class P2PCoreApiIntegrationTest {
 
             TestGame hostGame = new TestGame();
             Game clientGame = new Game(Game.NORMAL, false, true);
-            Board attack = CoreAttackAdapter.toBoard(new AttackPatternDTO(List.of(".#########", "###.######")));
-            hostGame.outgoing = attack;
+            AttackPatternDTO pattern = new AttackPatternDTO(List.of(".#########", "###.######"));
+            hostGame.outgoing = CoreAttackAdapter.toBooleanRows(pattern);
             assertEquals(1, host.afterDeleteCells(hostGame));
             assertEquals(0, host.queuedOutgoingAttacks());
             until(() -> client.queuedRemoteAttacks() == 1);
             assertEquals(1, client.applyReceivedAttacks(clientGame));
             assertEquals(0, client.queuedRemoteAttacks());
-            assertEquals(List.of(".#########", "###.######"),
+            assertEquals(pattern.rows(),
                     GameSnapshotAdapter.capture(clientGame).pendingAttacks().subList(8, 10));
 
             clientGame.pause();

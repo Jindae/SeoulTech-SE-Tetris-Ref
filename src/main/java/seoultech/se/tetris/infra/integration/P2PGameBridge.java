@@ -62,7 +62,7 @@ public final class P2PGameBridge implements NetworkListener, AutoCloseable {
     public synchronized int afterDeleteCells(Game game) {
         Objects.requireNonNull(game, "game");
         if (closed || network.getLobbyState().phase() != LobbyPhase.PLAYING) return 0;
-        var captured = CoreAttackAdapter.fromBoard(game.attack());
+        var captured = CoreAttackAdapter.fromBooleanRows(game.attack());
         captured.ifPresent(unsentLocalAttacks::addLast);
         flushOutgoingAttacks();
         return captured.isPresent() ? 1 : 0;
@@ -94,7 +94,7 @@ public final class P2PGameBridge implements NetworkListener, AutoCloseable {
         int applied = 0;
         AttackPatternDTO attack;
         while ((attack = pendingRemoteAttacks.poll()) != null) {
-            game.attacked(CoreAttackAdapter.toBoard(attack));
+            game.attacked(CoreAttackAdapter.toBooleanRows(attack));
             applied++;
         }
         return applied;

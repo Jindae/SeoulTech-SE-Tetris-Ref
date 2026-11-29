@@ -103,7 +103,7 @@ service.close();
 ## Core/UI 협의 필요 사항
 
 1. `Cell[][]` → ASCII 셀 코드 매핑과 NEXT·특수 블록 종류 표현(색약 모드 포함).
-2. Core의 실제 `Board attack()/attacked(Board)`와 `CoreAttackAdapter` 변환 연결 완료. UI 호출부 연동 필요.
+2. Core PR #92의 `boolean[][] attack()/attacked(boolean[][])`에 맞춰 `CoreAttackAdapter` 변환 연결 완료. UI 호출부 연동 필요.
 3. 3차 게임 승패 이벤트, 스코어보드 미사용, UI 결과 화면 호출 규약.
 4. **시간제한 경기의 시작·종료 동기화**: `durationSeconds`는 서버에서 양측으로 전달함. 단, 서버 기준 정확한 시작/종료 시각, 동점 처리는 Core·UI 합의 및 실제 게임 적용이 필요함.
 5. `GAME_OVER` 결과 문자열의 정식 enum/자료형, 중복 종료 및 동시 게임 오버 처리.
@@ -113,7 +113,7 @@ service.close();
 ## 완료 범위와 남은 부분
 
 - Infra 단독: 프레임·DTO·TCP·Ready/START·상태/공격 메시지 전송·Ping/Pong·최근 IP 저장·로비 복귀와 재대전 메시지 흐름.
-- 미완성/타팀 필요: Core의 대전 진행·종료 판정과 UI 호출부 통합, UI 2인 보드/메뉴/로비/오류 화면, 시간제한 통합, 실제 2대 PC 200ms 검증, 최종 기능 통합 및 배포. Core `Board` 기반 공격 데이터 변환은 v4에서 완료.
+- 미완성/타팀 필요: Core의 대전 진행·종료 판정과 UI 호출부 통합, UI 2인 보드/메뉴/로비/오류 화면, 시간제한 통합, 실제 2대 PC 200ms 검증, 최종 기능 통합 및 배포. Core PR #92 `boolean[][]` 기반 공격 데이터 변환은 호환 패치에서 완료. PR #92가 포함된 Core가 필요함.
 
 ## 검증
 
@@ -130,7 +130,7 @@ service.close();
 
 ## 2026-11-26 Core API 연동 v4
 
-Core에서 제공한 문서와 실제 소스에 자료형 차이가 있어, `Game.attack()`은 `Board`를 반환하고 `Game.attacked(Board)`를 호출하는 것을 기준으로 구현했다. `Game.ATTACK_CELL='A'`는 전송용 `#`로 매핑한다.
+Core PR #92 기준 `Game.attack()`은 `boolean[][]`를 반환하고, `Game.attacked(boolean[][])`에 전달한다. true는 전송용 `#`, false는 `.`로 매핑한다. 기존 `AttackPatternDTO`와 TCP 프로토콜은 변경하지 않는다.
 
 `GameStateSnapshot`은 `pendingAttacks`(10×10), `paused`, `waitingDelete`, `deleteWaitingCells`(20×10)를 추가 지원하며, `GamePayloadCodec`의 확장 필드가 포함된 양방향 프로토콜 **2**를 사용한다. 양측에서 동일한 빌드로 실행해야 한다.
 
