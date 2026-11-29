@@ -35,7 +35,9 @@ public class Game {
         {{0, 0}, {0,  1}, {0, -2}, { 2,  1}, {-1, -2}}  // 3 -> 0
     };
     private static final int[][] IN_PLACE = {{0, 0}};
-
+    // 점수 관련
+    private static final int DROP_SCORE_STEP = 200;
+    private static final int PERFECT_CLEAR_BONUS = 1000;
 
     // 필드
     // Mino 블럭 타입(일반)
@@ -54,6 +56,8 @@ public class Game {
     private int score;
     private int lines;
     private int level;
+
+    private int combo;
 
     private int givenItemNumber;
 
@@ -81,6 +85,7 @@ public class Game {
         random = new Random(); // seed 고정 가능
         score = 0;
         lines = 0;
+        combo = 0;
         givenItemNumber = 0;
         this.difficulty = difficulty;
         this.itemMode = itemMode;
@@ -203,6 +208,10 @@ public class Game {
     }
     public int getLevel() {
         return level;
+    }
+
+    public int getCombo() {
+        return combo;
     }
 
     public int getDifficulty() {
@@ -461,6 +470,7 @@ public class Game {
 
         if (!isWaitingDelete) {
             deleteWaitingCells = null;
+            combo = 0;
             applyAttack();
             createNewMino();
         }
@@ -510,11 +520,26 @@ public class Game {
             }
         }
 
-        // 삭제 줄 수에 따른 처리
-        lineScore(tempDeleteLines);
-        lines += tempDeleteLines;
-        updateLevel();
-        updateTickInterval();
+        // 삭제에 따른 처리
+        if (tempDeleteLines > 0) {
+            combo++;
+
+            int tempScore = 0;
+            tempScore += lineScore(tempDeleteLines);
+            if (board.isEmpty()) tempScore += PERFECT_CLEAR_BONUS;
+
+            score += switch (combo) {
+                case 1 -> tempScore;
+                case 2 -> tempScore *12/10;
+                case 3 -> tempScore *15/10;
+                default -> tempScore *2;
+            };
+
+            lines += tempDeleteLines;
+            updateLevel();
+            updateTickInterval();
+        }
+        else combo = 0;
 
         deleteWaitingCells = null;
         isWaitingDelete = false;
@@ -609,14 +634,16 @@ public class Game {
 
 
     private void dropScore() {
-        score += level * difficulty;
+        score += 1 + Math.ceilDiv(INITIAL_TICK_INTERVAL - tickInterval, DROP_SCORE_STEP);
     }
-    private void lineScore(int lines) {
-        if (lines <= 0) return; // 줄수 0 혹은 음수(잘못된값)
-        else if (lines == 1) score += 100;
-        else if (lines == 2) score += 300;
-        else if (lines == 3) score += 600;
-        else score += 1000;     // 줄수 4 이상
+    private int lineScore(int lines) {
+        if (lines <= 0 ) return 0;
+        return switch(lines) {
+            case 1 -> 100;
+            case 2 -> 300;
+            case 3 -> 600;
+            default -> 1000;
+        };
     }
 
 

@@ -30,6 +30,16 @@ public class Board {
     public Cell getCell(int row, int col) {
         return board[row][col];
     }
+    
+    // 퍼펙트 클리어 확인용
+    public boolean isEmpty() {
+        for (Cell[] row : board) {
+            for (Cell cell : row) {
+                if (!cell.isEmpty()) return false;
+            }
+        }
+        return true;
+    }
 
     // 보드 자체를 copy해서 반환(조회) - 본래의 보드 배열 영향&접근 X
     public Cell[][] getBoardCopy() {

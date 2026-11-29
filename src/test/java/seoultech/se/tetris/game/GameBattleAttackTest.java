@@ -214,25 +214,34 @@ class GameBattleAttackTest {
         assertEquals(0, game.attack().length);
     }
 
-    @Test
-    void lineItemSendsOnlyNaturallyCompletedRows() {
-        // 세로 I로 18·19행을 완성하고, 16행은 L 효과로 삭제한다.
+    @ParameterizedTest
+    @CsvSource({
+        "1, 16, 2, 300, 0",
+        "2, 16, 3, 600, 2",
+        "2, 19, 2, 300, 2"
+    })
+    void lineItemScoresClearedRowsButAttacksOnlyWithNaturalRows(
+            int naturalRows, int itemRow, int scoredRows, int points, int attackRows) {
+        // 세로 I는 16~19행의 5열에 고정된다.
         Mino mino = new Mino('I', Mino.LINE_CLEAR);
         Cell[][] shape = new Mino('I').createRotatedCW();
-        shape[0][2] = new Cell('L', true, Mino.LINE_CLEAR);
+        shape[itemRow - 16][2] = new Cell('L', true, Mino.LINE_CLEAR);
         mino.setShape(shape);
 
         Game game = battle(mino, 16, 3, true);
-        fillRow(board(game), 18, 5);
-        fillRow(board(game), 19, 5);
+        for (int row = Game.ROWS - naturalRows; row < Game.ROWS; row++) {
+            fillRow(board(game), row, 5);
+        }
 
         game.harddrop();
-        assertTrue(game.getDeleteWaitingCells()[16][0]);
+        assertTrue(game.getDeleteWaitingCells()[itemRow][0]);
         game.deleteCells();
 
-        assertEquals(3, game.getLines());
+        assertEquals(scoredRows, game.getLines());
+        assertEquals(points, game.getScore());
+        assertEquals(1, game.getCombo());
         boolean[][] attack = game.attack();
-        assertEquals(2, attack.length);
+        assertEquals(attackRows, attack.length);
         for (boolean[] row : attack) {
             assertArrayEquals(attackRow(5), row);
         }

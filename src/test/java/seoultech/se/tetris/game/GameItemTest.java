@@ -45,7 +45,8 @@ class GameItemTest {
 
         boolean[][] mask = game.getDeleteWaitingCells();
         int expectedLines = itemRow == 0 ? 2 : 1;
-        int expectedScore = itemRow == 0 ? 300 : 100;
+        // 두 행이 모두 지워질 때만 보드가 비어 퍼펙트 클리어가 된다.
+        int expectedScore = itemRow == 0 ? 300 + 1000 : 100;
 
         assertEquals(10 * expectedLines, marked(mask));
         assertRowMarked(mask, 19);
@@ -108,6 +109,7 @@ class GameItemTest {
 
         assertEquals(1, game.getLines());
         assertEquals(100, game.getScore());
+        assertEquals(1, game.getCombo());
         for (int r = 0; r < 20; r++) {
             assertTrue(board(game).getCell(r, 4).isEmpty());
         }
@@ -161,7 +163,7 @@ class GameItemTest {
         game.harddrop();
 
         assertEquals(0, current(game).getRow());
-        assertEquals(9 * Game.NORMAL, game.getScore());
+        assertEquals(9, game.getScore());
         assertEquals(1, occupied(board(game).getBoardCopy()));
         assertEquals(targetType, board(game).getCell(10, 4).getType());
         assertEquals(contents(shapeOf(new Mino(targetType))), contents(shapeOf(current(game))));
@@ -192,7 +194,7 @@ class GameItemTest {
         game.harddrop();
 
         assertEquals(0, current(game).getRow());
-        assertEquals(19 * Game.NORMAL, game.getScore());
+        assertEquals(19, game.getScore());
         assertEquals(0, occupied(board(game).getBoardCopy()));
         assertEquals('J', current(game).getType());
         assertEquals(Mino.NO_ITEM, current(game).getItemType());
@@ -271,6 +273,7 @@ class GameItemTest {
 
         assertEquals(1, game.getLines());
         assertEquals(100, game.getScore());
+        assertEquals(1, game.getCombo());
         assertEquals('Z', board(game).getCell(17, 0).getType());
         assertEquals(1, occupied(board(game).getBoardCopy()));
     }
@@ -361,7 +364,7 @@ class GameItemTest {
 
         assertEquals(6, current(game).getRow());
         assertTrue(current(game).getContacted());
-        assertEquals(Game.NORMAL, game.getScore());
+        assertEquals(1, game.getScore());
         for (int c = 0; c < 10; c++) {
             if (c >= 3 && c <= 6) {
                 assertTrue(board(game).getCell(7, c).isEmpty());
@@ -372,7 +375,7 @@ class GameItemTest {
 
         dropOne(game, action);
         assertEquals(7, current(game).getRow());
-        assertEquals(2 * Game.NORMAL, game.getScore());
+        assertEquals(2, game.getScore());
 
         // 장애물이 사라져도 첫 접촉 이후의 좌우 제한은 유지된다.
         game.moveLeft();
@@ -396,7 +399,7 @@ class GameItemTest {
         assertTimeoutPreemptively(Duration.ofSeconds(3), game::harddrop);
 
         assertSame(expectedNext, current(game));
-        assertEquals(18 * Game.NORMAL, game.getScore());
+        assertEquals(18, game.getScore());
         assertEquals(0, game.getLines());
         assertFalse(game.getIsWaitingDelete());
 
