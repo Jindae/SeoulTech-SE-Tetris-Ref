@@ -12,5 +12,7 @@ public interface NetworkListener {
     default void onMatchFinished(String result) {}
     default void onRemoteGameState(GameStateSnapshot state) {}
     default void onRemoteAttack(AttackPatternDTO attack) {}
+    /** Only the host receives this event when the client tops out. */
+    default void onRemoteFinishRequested(int clientFinalScore) {}
     default void onError(String message, Throwable cause) {}
 }

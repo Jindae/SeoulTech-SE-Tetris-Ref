@@ -136,6 +136,9 @@ public final class P2PGameBridge implements NetworkListener, AutoCloseable {
         remoteState.set(state);
         uiEvents.onRemoteGameState(state);
     }
+    @Override public void onRemoteFinishRequested(int score) {
+        uiEvents.onRemoteFinishRequested(score);
+    }
     @Override public void onRemoteAttack(AttackPatternDTO attack) {
         pendingRemoteAttacks.add(attack);
         // Notification only; UI must not call game.attacked() again from callback.

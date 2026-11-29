@@ -1,4 +1,17 @@
 package seoultech.se.tetris.infra.network;
 
-/** 대전 규칙 유형. 로컬과 P2P가 공유한다. */
-public enum VersusMode { NORMAL, ITEM, TIMED }
+/** Game mode configuration. Item mode and time-limit are independent options. */
+public enum VersusMode {
+    NORMAL(false, false), ITEM(true, false), TIMED(false, true), ITEM_TIMED(true, true);
+    private final boolean item;
+    private final boolean timed;
+    VersusMode(boolean item, boolean timed) { this.item = item; this.timed = timed; }
+    public boolean itemMode() { return item; }
+    public boolean timeMode() { return timed; }
+    public static VersusMode fromFlags(boolean item, boolean timed) {
+        if (item && timed) return ITEM_TIMED;
+        if (item) return ITEM;
+        if (timed) return TIMED;
+        return NORMAL;
+    }
+}

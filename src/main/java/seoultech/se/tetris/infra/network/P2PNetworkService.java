@@ -123,16 +123,16 @@ public final class P2PNetworkService implements AutoCloseable {
 
     /** 서버만 모드를 설정할 수 있으며 모드 변경 시 Ready는 초기화된다. */
     public void selectMode(VersusMode selectedMode) {
-        selectMode(selectedMode, selectedMode == VersusMode.TIMED ? 180 : 0);
+        selectMode(selectedMode, selectedMode.timeMode() ? 120 : 0);
     }
 
     /** TIMED 대전은 30~3600초에서 서버가 제한시간을 지정할 수 있다. */
     public void selectMode(VersusMode selectedMode, int selectedDurationSeconds) {
         Objects.requireNonNull(selectedMode);
-        if (selectedMode == VersusMode.TIMED && (selectedDurationSeconds < 30 || selectedDurationSeconds > 3600)) {
+        if (selectedMode.timeMode() && (selectedDurationSeconds < 30 || selectedDurationSeconds > 3600)) {
             throw new IllegalArgumentException("Timed match must last 30-3600 seconds");
         }
-        if (selectedMode != VersusMode.TIMED && selectedDurationSeconds != 0) {
+        if (!selectedMode.timeMode() && selectedDurationSeconds != 0) {
             throw new IllegalArgumentException("Non-timed match duration must be 0");
         }
         synchronized (lock) {
@@ -173,6 +173,15 @@ public final class P2PNetworkService implements AutoCloseable {
         Objects.requireNonNull(attack);
         return getLobbyState().phase() == LobbyPhase.PLAYING
                 && send(MessageType.ATTACK, GamePayloadCodec.encodeAttack(attack));
+    }
+
+    /** Client reports its top-out; the host chooses the canonical winner and scores. */
+    public boolean reportClientGameOver(int clientFinalScore) {
+        if (clientFinalScore < 0) throw new IllegalArgumentException("Negative score");
+        synchronized (lock) {
+            if (role != PeerRole.CLIENT || phase != LobbyPhase.PLAYING) return false;
+        }
+        return send(MessageType.FINISH_REQUEST, Integer.toString(clientFinalScore));
     }
 
     /** Core가 판정한 최종 결과를 양쪽에 전달하고 다음 경기 대기 상태로 되돌린다. */
@@ -267,8 +276,8 @@ public final class P2PNetworkService implements AutoCloseable {
                     if (config.length != 2) throw new IOException("Invalid mode selection payload");
                     VersusMode selected = VersusMode.valueOf(config[0]);
                     int seconds = Integer.parseInt(config[1]);
-                    if (selected == VersusMode.TIMED && (seconds < 30 || seconds > 3600)
-                            || selected != VersusMode.TIMED && seconds != 0) {
+                    if (selected.timeMode() && (seconds < 30 || seconds > 3600)
+                            || !selected.timeMode() && seconds != 0) {
                         throw new IOException("Invalid time limit");
                     }
                     synchronized (lock) {
@@ -313,6 +322,14 @@ public final class P2PNetworkService implements AutoCloseable {
                 case ATTACK -> {
                     if (getLobbyState().phase() == LobbyPhase.PLAYING) {
                         listener.onRemoteAttack(GamePayloadCodec.decodeAttack(message.payload()));
+                    }
+                }
+                case FINISH_REQUEST -> {
+                    if (getLobbyState().role() == PeerRole.HOST
+                            && getLobbyState().phase() == LobbyPhase.PLAYING) {
+                        int score = Integer.parseInt(message.payload());
+                        if (score < 0) throw new IOException("Invalid client score");
+                        listener.onRemoteFinishRequested(score);
                     }
                 }
                 case GAME_OVER -> {
