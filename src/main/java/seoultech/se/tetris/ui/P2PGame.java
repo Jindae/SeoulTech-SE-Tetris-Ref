@@ -21,6 +21,7 @@ import javafx.stage.WindowEvent;
 import javafx.util.Duration;
 import seoultech.se.tetris.game.Cell;
 import seoultech.se.tetris.game.Game;
+import seoultech.se.tetris.infra.integration.P2PUiCoordinator;
 
 /** P2P 화면 연결과 통신 연결 지점. 소켓·공격·승패 규칙은 재구현하지 않는다. */
 public final class P2PGame implements AutoCloseable {
@@ -34,6 +35,8 @@ public final class P2PGame implements AutoCloseable {
     private final TextField ipField;
     private final CheckBox recentIpButton;
     private final Button connectButton;
+    private final Label serverIpLabel;
+    private final P2PUiCoordinator infra;
     private final Label loadingLabel = new Label();
     private final Timeline loading = new Timeline();
     private final EventHandler<WindowEvent> onHidden = e -> close();
@@ -61,6 +64,7 @@ public final class P2PGame implements AutoCloseable {
         ipField = (TextField) nodes.get("serverIpField");
         recentIpButton = (CheckBox) nodes.get("recentIpCheckBox");
         connectButton = (Button) nodes.get("startButton");
+        serverIpLabel = (Label) nodes.get("serverIpLabel");
         loadingLabel.setId("p2pLoadingLabel");
         loadingLabel.setLayoutX(83); loadingLabel.setLayoutY(278); loadingLabel.setPrefWidth(434);
         loadingLabel.setStyle("-fx-text-fill: #10204A; -fx-font-size: 12px;");
@@ -84,8 +88,44 @@ public final class P2PGame implements AutoCloseable {
         });
         updateRecentIp(null);
         stage.addEventHandler(WindowEvent.WINDOW_HIDDEN, onHidden);
-        // todo : infra 와 연동 필요
-        // 최근 접속 IP를 조회하여 onRecentIpLoaded()로 전달한다.
+        // Public UI entry points are bridged here; private UI request methods
+        // remain owned by this class. The coordinator never touches JavaFX Nodes.
+        infra = new P2PUiCoordinator(new P2PUiCoordinator.UiPort() {
+            @Override public void onConnected() { P2PGame.this.onConnected(); }
+            @Override public void onConnectionFailed(String reason) {
+                P2PGame.this.onConnectionFailed(reason);
+            }
+            @Override public void onRecentIpLoaded(String ip) {
+                P2PGame.this.onRecentIpLoaded(ip);
+            }
+            @Override public void onServerIp(String ip) { P2PGame.this.onServerIp(ip); }
+            @Override public void onLobbyState(boolean peerConnected, boolean hostReady,
+                    boolean guestReady, boolean itemMode, boolean timeMode) {
+                P2PGame.this.onLobbyState(peerConnected, hostReady, guestReady, itemMode, timeMode);
+            }
+            @Override public void onOpponentState(Cell[][] board, Cell[][] next,
+                    int score, Cell[][] pendingAttack) {
+                P2PGame.this.onOpponentState(board, next, score, pendingAttack);
+            }
+            @Override public void onMatchStatus(int remainingSeconds, long rttMillis) {
+                P2PGame.this.onMatchStatus(remainingSeconds, rttMillis);
+            }
+            @Override public void onMatchStarted(boolean itemMode, boolean timeMode,
+                    int durationSeconds) {
+                P2PGame.this.onMatchStarted(itemMode, timeMode, durationSeconds);
+            }
+            @Override public void onMatchFinished(P2PUiCoordinator.Winner winner,
+                    int score1, int score2) {
+                P2PGame.this.onMatchFinished(Result.Winner.valueOf(winner.name()), score1, score2);
+            }
+            @Override public void onNetworkError(String reason) {
+                P2PGame.this.onNetworkError(reason);
+            }
+            @Override public void onDisconnected(String reason) {
+                P2PGame.this.onDisconnected(reason);
+            }
+        }, Platform::runLater);
+        infra.loadRecentIp();
     }
 
     public static P2PGame bindJoin(Stage stage, UIResolution.Size resolution,
@@ -102,13 +142,17 @@ public final class P2PGame implements AutoCloseable {
         }
         phase = Phase.CONNECTING;
         setConnecting(true);
-        // todo : infra 와 연동 필요
-        // server이면 host(), 아니면 ip로 join()을 요청한다.
-        // 주소 검증·실제 연결 판단은 기존 Infra를 사용한다.
-        // 성공 시 onConnected(), 실패 시 onConnectionFailed()를 호출한다.
+        // Hosting stays in CONNECTING until another PC joins; a listener
+        // callback, not a successful socket bind, opens the lobby.
+        infra.requestConnect(server, ip);
     }
 
     public void onRecentIpLoaded(String ip) { dispatch(() -> updateRecentIp(ip)); }
+    public void onServerIp(String ip) {
+        dispatch(() -> {
+            if (serverIpLabel != null) serverIpLabel.setText(ip);
+        });
+    }
     private void updateRecentIp(String ip) {
         recentIp = ip == null || ip.isBlank() ? null : ip;
         recentIpButton.setSelected(false);
@@ -157,20 +201,17 @@ public final class P2PGame implements AutoCloseable {
     }
     private void requestReady(boolean ready) {
         if (!connected || phase != Phase.LOBBY) return;
-        // todo : infra 와 연동 필요
-        // setReady(ready)를 요청한다. 상대 상태를 UI에서 임의로 바꾸지 않는다.
+        infra.requestReady(ready);
     }
     private void requestMode(boolean selectedItem, boolean selectedTime) {
         if (!server || !connected || phase != Phase.LOBBY) return;
-        // todo : infra 와 연동 필요
-        // 기존 VersusMode 규격으로 변환하여 서버 모드 변경을 요청한다.
-        // 모드 확정과 Ready 초기화는 Infra의 onLobbyState 통지를 따른다.
+        infra.requestMode(selectedItem, selectedTime);
     }
     private void requestStart() {
         if (!server || !connected || phase != Phase.LOBBY || !serverReady || !clientReady) return;
-        // todo : infra 와 연동 필요
-        // 기존 Infra의 양측 Ready 후 시작 확정 처리를 우선 사용한다.
-        // 여기서 onMatchStarted()나 로컬 게임을 직접 호출하지 않는다.
+        // Infra starts the match automatically when both players are ready.
+        // An extra Start click must never create a second match.
+        infra.requestStart();
     }
 
     public void onMatchStarted(boolean selectedItem, boolean selectedTime, int durationSeconds) {
@@ -199,24 +240,20 @@ public final class P2PGame implements AutoCloseable {
     // 아래 세 메서드는 기존 PlayUI의 게임 업데이트 스레드에서 호출된다.
     void beforeGameUpdate(Game game) {
         if (phase != Phase.PLAYING || !connected) return;
-        // todo : infra 와 연동 필요
-        // 기존 브리지의 applyReceivedAttacks(game)를 호출한다.
+        // Called on the JavaFX game thread: socket callbacks only enqueue data.
+        infra.beforeGameUpdate(game);
     }
     void afterGameUpdate(Game game) {
         if (phase != Phase.PLAYING) return;
-        // todo : infra 와 연동 필요
-        // captureLocalGame(game) 및 전송 대기 공격 재시도를 연결한다.
+        infra.afterGameUpdate(game);
     }
     void afterLinesCleared(Game game) {
         if (phase != Phase.PLAYING) return;
-        // todo : infra 와 연동 필요
-        // 기존 브리지의 afterDeleteCells(game)를 연결한다.
-        // game.attack()을 여기서 중복 호출하지 않는다.
+        // Consumes the Core attack buffer exactly once after deleteCells().
+        infra.afterLinesCleared(game);
     }
     void onLocalGameOver(Game game) {
-        // todo : infra 와 연동 필요
-        // Core가 판정한 내 종료를 전달한다. 양측 승패 확정은 기존 처리와 합의한다.
-        // 최종 결과는 onMatchFinished()로 전달받는다.
+        infra.onLocalGameOver(game);
     }
     public void onMatchFinished(Result.Winner winner, int score1, int score2) {
         dispatch(() -> {
@@ -227,8 +264,8 @@ public final class P2PGame implements AutoCloseable {
     }
     private void requestRematch() {
         if (!connected) { returnToMain(); return; }
-        // todo : infra 와 연동 필요
-        // 경기 종료 후 WAITING 상태와 Ready 초기화는 Infra의 기존 처리로 받는다.
+        // The TCP session stays alive; both players must ready up again.
+        infra.requestRematch();
         dispatch(this::showLobby);
     }
     public void onDisconnected(String reason) {
@@ -247,10 +284,7 @@ public final class P2PGame implements AutoCloseable {
         showPopup(parent, popup.getRoot()); error = popup;
     }
     private boolean isPeerConnected() {
-        // todo : infra 와 연동 필요
-        // OK 확인 시점에 network.isConnected()를 우선 조회하도록 연결한다.
-        // 현재 값은 외부의 연결/단절 통지에서만 변경된다.
-        return connected;
+        return infra.isPeerConnected();
     }
 
     private void showPopup(Pane parent, Parent content) {
@@ -290,7 +324,6 @@ public final class P2PGame implements AutoCloseable {
         if (phase == Phase.CLOSED) return;
         phase = Phase.CLOSED; connected = false; loading.stop(); stopGameView(); removePopup();
         stage.removeEventHandler(WindowEvent.WINDOW_HIDDEN, onHidden);
-        // todo : infra 와 연동 필요
-        // 대기 중 접속 요청 취소 및 기존 브리지/연결 종료를 호출한다.
+        infra.close();
     }
 }
